@@ -1,0 +1,382 @@
+#!/bin/sh
+
+# Set exit on error.
+set -e
+
+#
+# Basic Prep...
+#
+
+TIME_START=$(date +%s)
+
+fcomplete() {
+  TIME_END=$(date +%s)
+  TIME_TAKEN=$(( TIME_END - TIME_START ))
+
+  echo "Done (${TIME_TAKEN}s)."
+  exit 0
+}
+
+# Ensure the user is in the correct directory (the directory containing this script.)
+if [ "$(pwd)" != "${0%/*}" ]; then
+  cd "${0%/*}" || exit
+fi
+
+. ./version.properties
+
+#
+# Print Banner
+#
+echo "______                                  _       _     ";
+echo "| ___ \                                | |     | |    ";
+echo "| |_/ / __ _____  ___   _ ___  ___ ___ | |_ ___| |__  ";
+echo "|  __/ '__/ _ \ \/ / | | / __|/ __/ _ \| __/ __| '_ \ ";
+echo "| |  | | | (_) >  <| |_| \__ \ (_| (_) | || (__| | | |";
+echo "\_|  |_|  \___/_/\_\\__, |___/\___\___/ \__\___|_| |_|";
+echo "                     __/ |                            ";
+echo "                    |___/                             ";
+printf "\n";
+printf "v%s -- a Jsonic.io project - https://jsonic.ir/\n" "$VERSION_NAME";
+printf "Built by NBTX (Apollo Software) - https://apollosoftware.xyz/\n";
+printf "\n";
+printf "\n";
+
+#
+# Start Build Script
+#
+
+if [ $# -lt 1 ]; then
+  printf "Usage: %s <darwin|linux|windows> [<server|desktop>] [arch=<amd64|arm64>] -  Builds ProxyApi for the given platform and architecture.\n" "$0"
+  printf "Usage: %s clean                                                            -  Cleans the out/ directory.\n" "$0"
+  exit 3
+fi
+
+# Check for architecture flag
+ARCH_FLAG=""
+for arg in "$@"; do
+  case "$arg" in
+    arch=*)
+      ARCH_FLAG="${arg#arch=}"
+      ;;
+  esac
+done
+
+# Check for environment variable for architecture
+if [ -z "$ARCH_FLAG" ] && [ -n "$BUILD_ARCH" ]; then
+  ARCH_FLAG="$BUILD_ARCH"
+fi
+
+# If no architecture is specified, detect current architecture
+if [ -z "$ARCH_FLAG" ]; then
+  CURRENT_ARCH=$(uname -m)
+  if [ "$CURRENT_ARCH" = "x86_64" ]; then
+    ARCH_FLAG="amd64"
+  elif [ "$CURRENT_ARCH" = "aarch64" ] || [ "$CURRENT_ARCH" = "arm64" ]; then
+    ARCH_FLAG="arm64"
+  else
+    echo "Warning: Unsupported architecture detected: $CURRENT_ARCH, defaulting to amd64"
+    ARCH_FLAG="amd64"
+  fi
+fi
+
+echo "Building for architecture: $ARCH_FLAG"
+
+#
+# COMMAND: clean
+#
+if [ "$1" = "clean" ]; then
+  echo "Cleaning build directory..."
+  rm -rf ./out/*
+
+  echo "Cleaning left over build files..."
+  [ -f "icons/icon_unix.go" ] && rm icons/icon_unix.go
+  [ -f "icons/icon_win.go" ] && rm icons/icon_win.go
+
+  [ -f "rsrc.syso" ] && rm rsrc.syso
+
+  fcomplete
+  exit 0
+fi
+
+#
+# COMMAND: publish
+#
+if [ "$1" = "publish" ]; then
+  RELEASE_TAG_NAME="v$VERSION_NAME"
+
+  CONFIRMED=0
+  case "$@[@]" in *"-c"*) CONFIRMED=1 ;; esac
+
+  echo "Validating..."
+  if GIT_DIR=./.git git rev-parse "$RELEASE_TAG_NAME" >/dev/null 2>&1; then
+      echo "Version $VERSION_NAME already exists! (perhaps you need to bump version name and code.)"
+      exit 1
+  fi
+
+  echo "Validation succeeded."
+  echo ""
+
+
+  if [ "$CONFIRMED" -ne 1 ]; then
+    echo "========================================"
+    echo "You are preparing the following release:"
+    echo "========================================"
+    echo ""
+    printf "Version Name:\t\t%s\n" "$VERSION_NAME"
+    printf "Version Code:\t\t%s\n" "$VERSION_CODE"
+    echo ""
+    echo "Before pushing, please ensure you have:"
+    echo "- tested your build thoroughly on"
+    echo "  all supported systems."
+    echo "- sufficiently selected and/or bumped"
+    echo "  the version number for your release."
+    echo ""
+    echo ""
+    echo "To confirm you have done this, please"
+    echo "run the same command again, specifying"
+    echo "-c."
+    exit 0
+  fi
+
+  echo "Preparing new release..."
+  git tag -a "$RELEASE_TAG_NAME"
+
+  echo "Pushing release..."
+  git push origin "$RELEASE_TAG_NAME"
+
+  exit 0
+fi
+
+#
+# COMMAND: unpublish
+#
+if [ "$1" = "unpublish" ]; then
+  echo "Fetching all releases..."
+  git fetch
+
+  RELEASE_TAG_NAME="v$VERSION_NAME"
+
+  CONFIRMED=0
+  case "$@[@]" in *"-c"*) CONFIRMED=1 ;; esac
+
+  echo "Validating..."
+  if ! GIT_DIR=./.git git rev-parse "$RELEASE_TAG_NAME" >/dev/null 2>&1; then
+      echo "Version $VERSION_NAME doesn't exist."
+      exit 1
+  fi
+
+  echo "Validation succeeded."
+  echo ""
+
+
+  if [ "$CONFIRMED" -ne 1 ]; then
+    echo "=============================================="
+    echo "You are about to remove the following release:"
+    echo "=============================================="
+    echo ""
+    printf "Published Tag:\t\t%s\n" "$RELEASE_TAG_NAME"
+    printf "Version Name:\t\t%s\n" "$VERSION_NAME"
+    printf "Version Code:\t\t%s\n" "$VERSION_CODE"
+    echo ""
+    echo "To confirm you wish to proceed, please run the"
+    echo "same command again, specifying -c."
+    exit 0
+  fi
+
+  echo "Unpublishing release."
+  git tag -d "$RELEASE_TAG_NAME"
+  git push origin ":refs/tags/$RELEASE_TAG_NAME"
+
+  exit 0
+fi
+
+#
+# COMMAND (implicit): build
+#
+
+# Collect parameters.
+PLATFORM="$1"
+BUILD_TYPE="$2"
+
+# Ensure that a valid OS/platform has been selected.
+if [ "$PLATFORM" != "darwin" ] && [ "$PLATFORM" != "linux" ] && [ "$PLATFORM" != "windows" ]; then
+	echo "Invalid platform selected ($PLATFORM). It must be one of <darwin|linux|windows>."
+	exit 4
+fi
+
+# Ensure that a valid build type has been selected.
+if [ $# -lt 2 ]; then
+	BUILD_TYPE="desktop"
+elif [ "$BUILD_TYPE" != "desktop" ] && [ "$BUILD_TYPE" != "server" ]; then
+	echo "Invalid build type selected ($BUILD_TYPE). It must be one of <server|desktop>."
+	exit 5
+fi
+
+
+# We're running a build.
+echo "Building ProxyApi $BUILD_TYPE v$VERSION_NAME (build $VERSION_CODE) for $PLATFORM ($ARCH_FLAG)..."
+echo "Developed by @NBTX (Apollo Software)"
+echo ""
+echo ""
+
+
+# Ensure output directory exists.
+[ -d "out/" ] || mkdir "out/"
+[ -d "out/$PLATFORM-$BUILD_TYPE" ] && rm -r "out/$PLATFORM-$BUILD_TYPE"
+mkdir "out/$PLATFORM-$BUILD_TYPE"
+OUTPUT_DIR="out/$PLATFORM-$BUILD_TYPE"
+
+
+# Handle special build: server
+if [ "$BUILD_TYPE" = "server" ]; then
+  echo "Executing go build..."
+
+	if [ "$PLATFORM" = "windows" ]; then
+    GOOS="$PLATFORM" GOARCH="$ARCH_FLAG" go build -ldflags "-X main.VersionName=$VERSION_NAME -X main.VersionCode=$VERSION_CODE" -o "$OUTPUT_DIR/proxyapi-server.exe" server/server.go
+    
+    BINARY_PATH="$OUTPUT_DIR/proxyapi-server-windows-${ARCH_FLAG}-v${VERSION_NAME}.exe"
+    mv "$OUTPUT_DIR/proxyapi-server.exe" "$BINARY_PATH"
+    echo "Windows $ARCH_FLAG build complete. Binary available at: $BINARY_PATH"
+
+	elif [ "$PLATFORM" = "darwin" ]; then
+    # For macOS, we check if user wants a universal binary
+    if [ "$ARCH_FLAG" = "universal" ]; then
+      # Build both architectures and create a universal binary
+      GOOS="$PLATFORM" GOARCH="amd64" go build -ldflags "-X main.VersionName=$VERSION_NAME -X main.VersionCode=$VERSION_CODE" -o "$OUTPUT_DIR/proxyapi-server-amd64" server/server.go
+      GOOS="$PLATFORM" GOARCH="arm64" go build -ldflags "-X main.VersionName=$VERSION_NAME -X main.VersionCode=$VERSION_CODE" -o "$OUTPUT_DIR/proxyapi-server-arm64" server/server.go
+      
+      # Use lipo to create universal binary
+      lipo -create -output "$OUTPUT_DIR/proxyapi-server" "$OUTPUT_DIR/proxyapi-server-amd64" "$OUTPUT_DIR/proxyapi-server-arm64"
+      rm "$OUTPUT_DIR/proxyapi-server-amd64" "$OUTPUT_DIR/proxyapi-server-arm64"
+      
+      BINARY_PATH="$OUTPUT_DIR/proxyapi-server-${PLATFORM}-universal-v${VERSION_NAME}"
+      mv "$OUTPUT_DIR/proxyapi-server" "$BINARY_PATH"
+      echo "macOS Universal build complete. Binary available at: $BINARY_PATH"
+    else
+      # Build for specific architecture
+      GOOS="$PLATFORM" GOARCH="$ARCH_FLAG" go build -ldflags "-X main.VersionName=$VERSION_NAME -X main.VersionCode=$VERSION_CODE" -o "$OUTPUT_DIR/proxyapi-server" server/server.go
+      
+      BINARY_PATH="$OUTPUT_DIR/proxyapi-server-${PLATFORM}-${ARCH_FLAG}-v${VERSION_NAME}"
+      mv "$OUTPUT_DIR/proxyapi-server" "$BINARY_PATH"
+      echo "macOS $ARCH_FLAG build complete. Binary available at: $BINARY_PATH"
+    fi
+
+	elif [ "$PLATFORM" = "linux" ]; then
+    # Build only for the specified architecture
+    GOOS="$PLATFORM" GOARCH="$ARCH_FLAG" go build -ldflags "-X main.VersionName=$VERSION_NAME -X main.VersionCode=$VERSION_CODE" -o "$OUTPUT_DIR/proxyapi-server" server/server.go
+    
+    BINARY_PATH="$OUTPUT_DIR/proxyapi-server-${PLATFORM}-${ARCH_FLAG}-v${VERSION_NAME}"
+    mv "$OUTPUT_DIR/proxyapi-server" "$BINARY_PATH"
+    echo "Linux $ARCH_FLAG build complete. Binary available at: $BINARY_PATH"
+	fi
+	exit
+fi
+
+
+# Remove all legacy icons.
+[ -f icons/icon_unix.go ] && rm icons/icon_unix.go
+[ -f icons/icon_win.go ] && rm icons/icon_win.go
+
+
+# Build the icon for the appropriate platform.
+echo "Generating platform icon..."
+go get github.com/cratonica/2goarray
+if [ "$PLATFORM" = "darwin" ] || [ "$PLATFORM" = "linux" ]; then
+  cat "icons/icon.png" | go run github.com/cratonica/2goarray Data icon >> icons/icon_unix.go
+elif [ "$PLATFORM" = "windows" ]; then
+  cat "icons/icon.ico" | go run github.com/cratonica/2goarray Data icon >> icons/icon_win.go
+else
+  echo "Unknown platform: $1"
+  exit 3
+fi
+
+
+# Copy binary assets.
+echo "Copying binary assets..."
+cp -r "resources/$PLATFORM/." "$OUTPUT_DIR/"
+
+
+# Inject placeholders into assets.
+echo "Injecting placeholders into binary assets..."
+find "$OUTPUT_DIR" -type f -print0 | xargs -0 perl -pi -e "s/\\\$VERSION_NAME/$VERSION_NAME/g"
+find "$OUTPUT_DIR" -type f -print0 | xargs -0 perl -pi -e "s/\\\$VERSION_CODE/$VERSION_CODE/g"
+
+
+# Execute platform build.
+echo "Executing go build..."
+
+if [ "$PLATFORM" = "darwin" ]; then
+  mkdir -p "$OUTPUT_DIR/ProxyApi.app/Contents/MacOS"
+  mkdir -p "$OUTPUT_DIR/ProxyApi.app/Contents/MacOS/icons"
+  cp icons/icon.png "$OUTPUT_DIR/ProxyApi.app/Contents/MacOS/icons/"
+
+  # For macOS desktop, we still want to build a universal binary by default
+  # as that's the expected behavior for macOS apps
+  if [ "$ARCH_FLAG" = "amd64" ] || [ "$ARCH_FLAG" = "arm64" ]; then
+    # Build for specific architecture only
+    CGO_ENABLED=1 GOOS="darwin" GOARCH="$ARCH_FLAG" go build -ldflags "-X main.VersionName=$VERSION_NAME -X main.VersionCode=$VERSION_CODE" -o "$OUTPUT_DIR/ProxyApi.app/Contents/MacOS/proxyapi" 
+    
+    # Produce output bundles
+    BINARY_PATH="$OUTPUT_DIR/ProxyApi-Desktop-macOS-${ARCH_FLAG}-v${VERSION_NAME}.app"
+    mv "$OUTPUT_DIR/ProxyApi.app" "$BINARY_PATH"
+    echo "macOS $ARCH_FLAG build complete. App bundle available at: $BINARY_PATH"
+  else
+    # Build amd64 (Intel) macOS binary.
+    CGO_ENABLED=1 GOOS="darwin" GOARCH="amd64" go build -ldflags "-X main.VersionName=$VERSION_NAME -X main.VersionCode=$VERSION_CODE" -o "$OUTPUT_DIR/ProxyApi.app/Contents/MacOS/proxyapi-amd64"
+
+    # Build arm64 (Apple Silicon) macOS binary.
+    CGO_ENABLED=1 GOOS="darwin" GOARCH="arm64" go build -ldflags "-X main.VersionName=$VERSION_NAME -X main.VersionCode=$VERSION_CODE" -o "$OUTPUT_DIR/ProxyApi.app/Contents/MacOS/proxyapi-arm64"
+
+    # Use `lipo` to merge the binaries into a universal binary.
+    lipo -create -output "$OUTPUT_DIR/ProxyApi.app/Contents/MacOS/proxyapi" "$OUTPUT_DIR/ProxyApi.app/Contents/MacOS/proxyapi-amd64" "$OUTPUT_DIR/ProxyApi.app/Contents/MacOS/proxyapi-arm64"
+
+    # Remove individual binaries to leave just universal binary.
+    rm "$OUTPUT_DIR/ProxyApi.app/Contents/MacOS/proxyapi-amd64"
+    rm "$OUTPUT_DIR/ProxyApi.app/Contents/MacOS/proxyapi-arm64"
+
+    # Produce output bundles
+    BINARY_PATH="$OUTPUT_DIR/ProxyApi-Desktop-macOS-universal-v${VERSION_NAME}.app"
+    mv "$OUTPUT_DIR/ProxyApi.app" "$BINARY_PATH"
+    echo "macOS Universal build complete. App bundle available at: $BINARY_PATH"
+  fi
+
+  # Compressing output bundles
+  echo "Compressing output bundles"
+
+  WORKING_DIR=$(pwd)
+  cd "$OUTPUT_DIR" || exit 1
+  APP_NAME=$(basename "$BINARY_PATH")
+  zip -r "${APP_NAME%.app}.zip" "$APP_NAME"
+  cd "$WORKING_DIR" || exit 1
+
+elif [ "$PLATFORM" = "windows" ]; then
+  [ -f "rsrc.syso" ] && rm rsrc.syso
+  go get github.com/akavel/rsrc
+  go install github.com/akavel/rsrc
+
+  rsrc -arch="$ARCH_FLAG" -manifest="$OUTPUT_DIR/proxyapi.manifest" -ico="icons/icon.ico" -o rsrc.syso
+  CGO_ENABLED=1 GOOS="windows" GOARCH="$ARCH_FLAG" go build -ldflags "-X main.VersionName=$VERSION_NAME -X main.VersionCode=$VERSION_CODE -H=windowsgui" -o "$OUTPUT_DIR/proxyapi.exe"
+  rm rsrc.syso
+
+  mkdir "$OUTPUT_DIR/icons"
+  cp icons/icon.png "$OUTPUT_DIR/icons/icon.png"
+
+  mkdir "$OUTPUT_DIR/data"
+
+  rm "$OUTPUT_DIR/proxyapi.manifest"
+
+  BINARY_PATH="$OUTPUT_DIR/ProxyApi-Desktop-Windows-${ARCH_FLAG}-v${VERSION_NAME}.exe"
+  mv "$OUTPUT_DIR/proxyapi.exe" "$BINARY_PATH"
+  echo "Windows $ARCH_FLAG build complete. Binary available at: $BINARY_PATH"
+
+elif [ "$PLATFORM" = "linux" ]; then
+  CGO_ENABLED=1 GOOS="linux" GOARCH="$ARCH_FLAG" go build -ldflags "-X main.VersionName=$VERSION_NAME -X main.VersionCode=$VERSION_CODE" -o "$OUTPUT_DIR/proxyapi"
+  
+  BINARY_PATH="$OUTPUT_DIR/ProxyApi-Desktop-Linux-${ARCH_FLAG}-v${VERSION_NAME}"
+  mv "$OUTPUT_DIR/proxyapi" "$BINARY_PATH"
+  echo "Linux $ARCH_FLAG build complete. Binary available at: $BINARY_PATH"
+fi
+
+echo ""
+echo ""
+fcomplete

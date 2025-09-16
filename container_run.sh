@@ -1,0 +1,48 @@
+#!/bin/sh
+
+# Default values
+DEFAULT_TOKEN=""
+DEFAULT_ALLOWED_ORIGINS="*"
+DEFAULT_BANNED_OUTPUTS=""
+DEFAULT_BANNED_DESTS=""
+
+# ProxyApi container allows configurations through env variables
+# in PROXYAPI_TOKEN, PROXYAPI_ALLOWED_ORIGINS,
+# PROXYAPI_BANNED_OUTPUTS and PROXYAPI_BANNED_DESTS
+
+# This is hardcoded
+HOST_ARG="--host=0.0.0.0:9159"
+
+# Process token (only add if env var is set or default is not blank)
+TOKEN_ARG=""
+if [ -n "${PROXYAPI_TOKEN}" ]; then
+  TOKEN_ARG="--token=${PROXYAPI_TOKEN}"
+elif [ -n "${DEFAULT_TOKEN}" ]; then
+  TOKEN_ARG="--token=${DEFAULT_TOKEN}"
+fi
+
+# Process allowed-origins
+if [ -n "${PROXYAPI_ALLOWED_ORIGINS}" ]; then
+  ORIGINS_ARG="--allowed-origins=${PROXYAPI_ALLOWED_ORIGINS}"
+else
+  ORIGINS_ARG="--allowed-origins=${DEFAULT_ALLOWED_ORIGINS}"
+fi
+
+# Process banned-outputs (only add if env var is set or default is not blank)
+BANNED_OUTPUTS_ARG=""
+if [ -n "${PROXYAPI_BANNED_OUTPUTS}" ]; then
+  BANNED_OUTPUTS_ARG="--banned-outputs=${PROXYAPI_BANNED_OUTPUTS}"
+elif [ -n "${DEFAULT_BANNED_OUTPUTS}" ]; then
+  BANNED_OUTPUTS_ARG="--banned-outputs=${DEFAULT_BANNED_OUTPUTS}"
+fi
+
+# Process banned-dests (only add if env var is set or default is not blank)
+BANNED_DESTS_ARG=""
+if [ -n "${PROXYAPI_BANNED_DESTS}" ]; then
+  BANNED_DESTS_ARG="--banned-dests=${PROXYAPI_BANNED_DESTS}"
+elif [ -n "${DEFAULT_BANNED_DESTS}" ]; then
+  BANNED_DESTS_ARG="--banned-dests=${DEFAULT_BANNED_DESTS}"
+fi
+
+# Execute the command with the arguments
+proxyapi $HOST_ARG $TOKEN_ARG $ORIGINS_ARG $BANNED_OUTPUTS_ARG $BANNED_DESTS_ARG
