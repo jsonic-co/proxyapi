@@ -1,6 +1,6 @@
 module github.com/jsonic-co/proxyapi
 
-go 1.18
+go 1.22.0
 
 require (
 	github.com/atotto/clipboard v0.1.4
@@ -9,7 +9,7 @@ require (
 	github.com/getlantern/systray v1.2.2
 	github.com/google/uuid v1.4.0
 	github.com/martinlindhe/inputbox v0.0.0-20210326232244-b26136a79ad0
-	github.com/mccutchen/go-httpbin/v2 v2.12.0
+	github.com/mccutchen/go-httpbin/v2 v2.18.3
 	github.com/pkg/browser v0.0.0-20210911075715-681adbf594b8
 	github.com/stretchr/testify v1.8.4
 	gopkg.in/toast.v1 v1.0.0-20180812000517-0a84660828b2
